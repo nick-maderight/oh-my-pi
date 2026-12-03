@@ -21,10 +21,10 @@ const reminderCount = (session: AgentSession): number =>
 describe("AgentSession yield empty-stop suppression", () => {
 	const harness = useSessionHarness();
 
-	function createSession(responses: MockResponse[], retry = false) {
+	function createSession(responses: MockResponse[], retry = false, yieldTool = stubTool("yield")) {
 		return harness.create({
 			mock: { responses },
-			tools: [stubTool("yield"), stubTool("record")],
+			tools: [yieldTool, stubTool("record")],
 			agent: { convertToLlm },
 			settings: { "retry.enabled": retry, "todo.enabled": false },
 		});
@@ -52,6 +52,15 @@ describe("AgentSession yield empty-stop suppression", () => {
 		expect(mock.calls).toHaveLength(2);
 		expect(retryEvents).toEqual(["auto_retry_start", "auto_retry_end"]);
 		expect(session.isRetrying).toBe(false);
+	});
+
+	it("stops after a work-pool yield that completes its batch", async () => {
+		const completingYield = stubTool("yield", async () => ({
+			content: [{ type: "text", text: "Item 1 submitted. All workpool items are complete; ending this turn." }],
+			details: { status: "success", type: ["item#1"], complete: true },
+		}));
+		const { session, mock } = createSession([toolCallResponse("yield"), emptyStop], false, completingYield);
+		await promptYield(session, mock);
 	});
 
 	it("clears yield-termination on the next prompt so empty stops retry normally", async () => {

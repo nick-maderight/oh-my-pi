@@ -345,7 +345,7 @@ describe("lease capability probes on a busy older daemon", () => {
 			const elsewhere = await fs.mkdtemp(path.join(os.tmpdir(), "omp-dmn-"));
 			process.env[DAEMON_DIR_ENV] = elsewhere;
 			try {
-				const other = await scriptedDaemon([{ reexec: false, reason: "busy" }]);
+				const other = await scriptedDaemon([{ reexec: false, reason: "busy" }], { startedAt: 2 });
 				try {
 					// A refusal read through an address resolved after the dial would clear the
 					// harness deferral below. The deferral is bound to the endpoint dialed.
@@ -367,6 +367,25 @@ describe("lease capability probes on a busy older daemon", () => {
 			expect(replacement.upgrades).toBe(2);
 		} finally {
 			await replacement.close();
+		}
+	});
+
+	it("keep a refusal with the endpoint they dialed when the daemon address changes mid-probe", async () => {
+		const daemon = await scriptedDaemon([{ reexec: false, reason: "busy" }]);
+		try {
+			const pending = probe();
+			// The daemon has answered here and the probe has not read the answer yet.
+			await daemon.upgraded(1);
+			process.env[DAEMON_DIR_ENV] = path.join(harness.dir, "elsewhere");
+			try {
+				expect(await pending).toBeUndefined();
+			} finally {
+				process.env[DAEMON_DIR_ENV] = harness.dir;
+			}
+			expect(await probe()).toBeUndefined();
+			expect(daemon.upgrades).toBe(1);
+		} finally {
+			await daemon.close();
 		}
 	});
 

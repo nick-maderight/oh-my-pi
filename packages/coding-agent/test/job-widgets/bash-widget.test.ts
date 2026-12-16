@@ -46,8 +46,14 @@ describe("bash job widgets", () => {
 		await manager.dispose({ timeoutMs: 2_000 });
 	});
 
+	// A 1 s timeout also kills the job after 1 s, which freezes its widget before a slow pipe shows up.
 	async function start(command: string) {
-		await new BashTool(session).execute("bench", { command, timeout: 1, pty: false });
+		const promote = vi.spyOn(autoBackground, "resolveAutoBackgroundWaitMs").mockReturnValue(0);
+		try {
+			await new BashTool(session).execute("bench", { command, timeout: 30, pty: false });
+		} finally {
+			promote.mockRestore();
+		}
 		const [job] = manager.getAllJobs({ ownerId: "Main" });
 		if (!job) throw new Error("No bash job started");
 		return job;

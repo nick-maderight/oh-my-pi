@@ -400,11 +400,9 @@ describe("lease capability probes on a busy older daemon", () => {
 			expect(await probe()).toBeUndefined();
 			expect(await probe()).toBeUndefined();
 			expect(daemon.upgrades).toBe(2);
-			// The busy refusals above left no deferral for the probes that follow.
-			now += UPGRADE_RETRY_MAX_MS;
+			// The clock has not moved. A backoff started by `no-exe` would hold this probe back.
 			expect(await probe()).toBeUndefined();
-			expect(await probe()).toBeUndefined();
-			expect(daemon.upgrades).toBe(4);
+			expect(daemon.upgrades).toBe(3);
 		} finally {
 			await daemon.close();
 		}

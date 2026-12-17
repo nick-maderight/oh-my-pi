@@ -25,6 +25,27 @@ for directory in ("node_modules", ".jj", "site-packages"):
     with open(directory + "/bulk", "wb") as f: f.write(b"ignored")
 with open(b"link/../\xc3\xa9.txt", "wb") as f: f.write(b"after")
 with open(u"link/../\u00e9.txt", "ab") as f: f.write(b"!")`;
+// A second thread notifies the hook's shared word, as the late notify of an answered report does.
+const waker = `const { workerData } = require("node:worker_threads");
+const ack = new Int32Array(workerData.ack);
+const running = new Int32Array(workerData.running);
+Atomics.store(running, 0, 1);
+Atomics.notify(running, 0);
+while (Atomics.load(running, 0) === 1) Atomics.notify(ack, 0);`;
+const wakeEarly = `const fs = require("node:fs");
+const threads = require("node:worker_threads");
+const { Worker } = threads;
+const running = new Int32Array(new SharedArrayBuffer(4));
+threads.Worker = class extends Worker {
+	constructor(file, options) {
+		super(file, options);
+		const workerData = { ack: options.workerData.sab, running: running.buffer };
+		new Worker(${JSON.stringify(waker)}, { eval: true, workerData }).unref();
+		Atomics.wait(running, 0, 0);
+	}
+};
+for (let n = 0; n < 8; n++) fs.writeFileSync("é.txt", String(n));
+Atomics.store(running, 0, 2);`;
 
 const targetName = "é.txt";
 
@@ -272,6 +293,18 @@ fs.closeSync(fs.openSync("loose/plain/inside", "w"));`;
 				},
 			);
 		}
+	}
+
+	for (const runtime of ["node", "bun"]) {
+		it.skipIf(!Bun.which(runtime))(`${runtime}: waits for the ACK after a wake-up that carries none`, async () => {
+			const { cwd, frames, after } = await runHook(runtime, "-e", wakeEarly, { sync: true });
+			const body = touchFrame(cwd, targetName);
+			// The host reads the file as each report arrives. A write that ran early shows in `before`.
+			expect(frames.map(frame => ({ ...frame, body: frame.body.equals(body) }))).toEqual(
+				Array.from({ length: 8 }, (_, n) => ({ body: true, connection: 1, before: n ? String(n - 1) : "before" })),
+			);
+			expect(after).toBe("7");
+		});
 	}
 
 	for (const runtime of ["python3", "python2.7"]) {
